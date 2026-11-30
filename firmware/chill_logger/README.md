@@ -5,6 +5,8 @@ the I2C LCD, beeps on trouble, and prints one checksummed record per reading on 
 validation layer ([docs/INTEROP.md](../../docs/INTEROP.md)).
 
 The default sensor is the **TMP36** (analog). A DHT22 also works: set `#define USE_DHT22 1`.
+The sketch builds for the **UNO R4** (Minima or WiFi) and the classic **UNO R3**; it picks the right
+analog settings for the board selected in the IDE.
 
 ## Wiring (TMP36)
 
@@ -15,7 +17,7 @@ Hold the TMP36 with the flat face toward you and the legs pointing down.
 | TMP36 left leg (+Vs) | 5V |
 | TMP36 middle leg (Vout) | A0 |
 | TMP36 right leg (GND) | GND |
-| AREF pin | nothing (the sketch uses the internal 1.1 V reference; never feed it a voltage) |
+| AREF pin | nothing (the sketch uses the internal reference; never feed it a voltage) |
 | Buzzer + / - | D8 / GND |
 | LCD backpack GND / VCC / SDA / SCL | GND / 5V / A4 / A5 |
 
@@ -30,7 +32,8 @@ DHT22 instead: pin 1 to 5V, pin 2 (data) to D2 with a 10 kOhm resistor from D2 t
 1. Arduino IDE -> Library Manager: install **LiquidCrystal I2C** (Frank de Brabander). For a DHT22
    also install **DHT sensor library** (Adafruit) and **Adafruit Unified Sensor**.
 2. Open `chill_logger.ino`. Set `NODE_ID` to the logger's `node_id` in `config/nodes.yaml`.
-3. Board: Arduino Uno; Port: the one that appears when you plug it in. Upload. The Serial Monitor at
+3. Board: your board (Arduino UNO R4 Minima / WiFi, or Arduino Uno); Port: the one that appears
+   when you plug it in. Upload. The Serial Monitor at
    9600 baud shows a line a minute, such as `$CM1,orchard-1,42,2520000,4.6,,OK,12.0*..`. The humidity
    field is empty with a TMP36.
 
@@ -39,13 +42,20 @@ If the LCD is lit but blank, turn the backpack's contrast screw; if it is still 
 
 ## Accuracy (TMP36)
 
-The TMP36 outputs 500 mV + 10 mV per degree C. The sketch averages 64 readings against the Uno's
-internal 1.1 V reference, so one ADC step is about 0.1 C and the range is -50 to +60 C. Two things
-limit accuracy:
+The TMP36 outputs 500 mV + 10 mV per degree C. The sketch averages 64 readings against the
+board's internal reference:
 
-* **The reference voltage.** It is 1.1 V nominal but 1.0-1.2 V from board to board, and 1 % error
-  there is about 0.5 C at orchard temperatures. With the sketch running, measure between the
-  **AREF** pin and **GND** with a multimeter and put the value in millivolts in `AREF_MV`.
+| Board | Reference | Resolution | Range |
+| --- | --- | --- | --- |
+| UNO R4 Minima / WiFi | 1.5 V (`AR_INTERNAL`), 14-bit | about 0.01 C per step | -50 to +100 C |
+| UNO R3 (classic) | 1.1 V (`INTERNAL`), 10-bit | about 0.1 C per step | -50 to +60 C |
+
+Resolution is not accuracy. Two things limit accuracy:
+
+* **The reference voltage.** A 1 % error in it is about 0.5 C at orchard temperatures, nearly the
+  same across 0-10 C, so the calibration offset below removes it. On an R3 you can also measure
+  between the **AREF** pin and **GND** with a multimeter (sketch running) and put the value in
+  millivolts in `AREF_MV`.
 * **The sensor itself**: +-1 C typical, mostly a fixed offset. Run the calibration test next to a
   reference thermometer (`chillwatch logger calibrate`) and put its `suggested_calibration_offset_c`
   in `config/nodes.yaml`. The +-0.3 C target is not reachable without these two steps.

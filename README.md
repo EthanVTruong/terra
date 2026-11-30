@@ -33,11 +33,12 @@ TMP36 in monkey shield -> Arduino Uno (LCD + buzzer) -> USB serial -> laptop / P
 | Part | Uno pin |
 | --- | --- |
 | TMP36, flat face toward you, legs down: left / middle (Vout) / right | 5V / A0 / GND |
-| AREF | leave unconnected (the sketch uses the internal 1.1 V reference) |
+| AREF | leave unconnected (the sketch uses the internal reference) |
 | Buzzer + (other leg to GND) | D8 |
 | I2C LCD 16x2 backpack: SDA / SCL / VCC / GND | A4 / A5 / 5V / GND |
 
-Firmware: [firmware/chill_logger](firmware/chill_logger/README.md). Install the "LiquidCrystal I2C"
+Works on the UNO R4 (Minima/WiFi) and the classic UNO R3. Firmware:
+[firmware/chill_logger](firmware/chill_logger/README.md). Install the "LiquidCrystal I2C"
 library (Frank de Brabander), set `NODE_ID`, and upload. A DHT22 also works: set `USE_DHT22 1` and
 wire it to D2 with a 10 kOhm pull-up.
 

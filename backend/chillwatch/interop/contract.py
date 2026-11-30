@@ -98,7 +98,7 @@ class Node:
     sensor: str = "TMP36"
     # 1-sigma sensor error in degrees F, added to the reference uncertainty when scoring.
     # TMP36: +-1 C typical, mostly a fixed offset that calibration_offset_c removes; the rest
-    # (nonlinearity, 1.1 V reference drift) taken as 0.5 C = 0.9 F. A DHT22 (+-0.5 C) would use 0.45 F.
+    # (nonlinearity, reference drift) taken as 0.5 C = 0.9 F. A DHT22 (+-0.5 C) would use 0.45 F.
     sensor_sd_f: float = 0.9
     sample_interval_s: int = 60
     shield: str = ""

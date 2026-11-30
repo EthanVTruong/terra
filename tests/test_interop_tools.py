@@ -62,13 +62,21 @@ def test_cli_validate_without_reference(tmp_path):
     assert "Chill report" in out_html.read_text()
 
 
-@pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++ to build the sketch against host stubs")
-@pytest.mark.parametrize("dht22", [0, 1], ids=["tmp36", "dht22"])
-def test_firmware_speaks_wire_v1(tmp_path, dht22):
+needs_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++ to build the sketch against host stubs")
+BUILDS = {"tmp36-uno-r3": [], "tmp36-uno-r4": ["-DARDUINO_ARCH_RENESAS"], "dht22": ["-DUSE_DHT22=1"]}
+
+
+def _build(tmp_path, flags):
     exe = tmp_path / "chill_host"
-    subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", f"-DUSE_DHT22={dht22}",
-                    "-I", str(SKETCH / "host_test"), str(SKETCH / "host_test" / "main.cpp"), "-o", str(exe)],
-                   check=True)
+    subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(SKETCH / "host_test"),
+                    str(SKETCH / "host_test" / "main.cpp"), "-o", str(exe)], check=True)
+    return exe
+
+
+@needs_gpp
+@pytest.mark.parametrize("build", BUILDS)
+def test_firmware_speaks_wire_v1(tmp_path, build):
+    exe = _build(tmp_path, BUILDS[build])
     # 2 cold hours, 1 warm hour, then 4 failed reads (error beeps after the 3rd)
     temps = ["3.0"] * 120 + ["12.0"] * 60 + ["nan"] * 4
     out = subprocess.run([str(exe)], input="\n".join(temps), capture_output=True, text=True, check=True).stdout
@@ -78,7 +86,10 @@ def test_firmware_speaks_wire_v1(tmp_path, dht22):
     assert all(r.node_id == "orchard-1" for r in recs)
     assert recs[0].temp_c == 3.0 and recs[150].temp_c == 12.0
     assert recs[-1].device_status == "ERR_READ" and np.isnan(recs[-1].temp_c)
-    assert np.isnan(recs[0].rh_pct) if not dht22 else recs[0].rh_pct == 80.0   # the TMP36 has no humidity
+    if build == "dht22":
+        assert recs[0].rh_pct == 80.0
+    else:
+        assert np.isnan(recs[0].rh_pct)                    # the TMP36 has no humidity
     assert np.all(np.diff([r.uptime_ms for r in recs]) >= 59_000)
     assert recs[-1].device_chill_hours == 2.0              # two 0-7.2 C hours, the warm hour not counted
     state = out.splitlines()[-1]
@@ -86,14 +97,14 @@ def test_firmware_speaks_wire_v1(tmp_path, dht22):
     assert int(state.split("tones=")[1].split()[0]) >= 1 + 3 * 2   # start chirp + two rounds of 3 beeps
 
 
-@pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++ to build the sketch against host stubs")
-def test_tmp36_conversion_resolution(tmp_path):
-    exe = tmp_path / "chill_host"
-    subprocess.run(["g++", "-std=c++17", "-I", str(SKETCH / "host_test"), str(SKETCH / "host_test" / "main.cpp"),
-                    "-o", str(exe)], check=True)
+@needs_gpp
+@pytest.mark.parametrize("build, tol", [("tmp36-uno-r3", 0.11), ("tmp36-uno-r4", 0.06)])
+def test_tmp36_conversion_resolution(tmp_path, build, tol):
+    exe = _build(tmp_path, BUILDS[build])
     temps = np.round(np.arange(-10.0, 35.0, 0.37), 2)
     out = subprocess.run([str(exe)], input="\n".join(map(str, temps)), capture_output=True, text=True,
                          check=True).stdout
     got = [decode(x).temp_c for x in out.splitlines() if x.startswith("$")]
-    assert np.max(np.abs(np.array(got) - temps)) <= 0.11    # 1.1 V reference: ~0.1 C per ADC step
+    # R3: ~0.1 C per ADC step; R4: 0.01 C per step, so only the one-decimal record rounds
+    assert np.max(np.abs(np.array(got) - temps)) <= tol
     assert "lcd0=[Temp" in out.splitlines()[-1]

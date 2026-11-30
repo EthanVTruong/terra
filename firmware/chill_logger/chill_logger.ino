@@ -3,7 +3,8 @@
 // Hardware:
 //   TMP36 (default sensor), flat face toward you, legs down:
 //     left leg -> 5V, middle leg (Vout) -> A0, right leg -> GND. No pull-up resistor.
-//     Leave the AREF pin unconnected: the sketch uses the Uno's internal 1.1 V reference.
+//     Leave the AREF pin unconnected: the sketch uses the board's internal reference
+//     (1.5 V at 14 bits on an UNO R4 Minima/WiFi, 1.1 V at 10 bits on a classic UNO R3).
 //   or DHT22 (set USE_DHT22 to 1): data -> D2 with a 10 kOhm pull-up from D2 to 5V
 //   Buzzer +    -> D8 (other leg to GND)
 //   I2C LCD 16x2 backpack: SDA -> A4, SCL -> A5, VCC -> 5V, GND -> GND (address 0x27; try 0x3F if blank)
@@ -38,11 +39,19 @@
 #define NODE_ID "orchard-1"
 #define SAMPLE_MS 60000UL         // one reading per minute (sample_interval_s: 60)
 #define TMP36_PIN A0
-#define AREF_MV 1100.0            // internal reference, nominally 1.1 V but 1.0-1.2 V per board: measure
-                                  // AREF to GND with a multimeter (sketch running) and put it here
-#define TMP36_SAMPLES 64          // ADC readings averaged per sample (~0.1 C resolution)
+#if defined(ARDUINO_ARCH_RENESAS)  // UNO R4 Minima / WiFi (Renesas RA4M1)
+#define ADC_BITS 14               // ~0.09 mV = 0.01 C per step
+#define AREF_MV 1500.0            // AR_INTERNAL; any error in it is removed by the calibration offset
+#define ANALOG_REF AR_INTERNAL
+#else                             // classic UNO R3 (ATmega328P)
+#define ADC_BITS 10               // ~1.07 mV = 0.1 C per step
+#define AREF_MV 1100.0            // INTERNAL, 1.0-1.2 V per board: measure AREF to GND with a
+#define ANALOG_REF INTERNAL       // multimeter (sketch running) and put it here
+#endif
+#define ADC_COUNTS (1UL << ADC_BITS)
+#define TMP36_SAMPLES 64          // ADC readings averaged per sample
 #define TMP36_DISCARD 4           // first readings after switching pins/reference are unreliable
-#define TMP36_MAX_SPREAD 40       // ADC counts (~4 C) within one burst = loose or floating wire
+#define TMP36_MAX_SPREAD_MV 40.0  // more spread than this (~4 C) within one burst = loose or floating wire
 #define DHT_PIN 2
 #define DHT_TYPE DHT22
 #define BUZZER_PIN 8
@@ -196,12 +205,12 @@ static bool read_sensor(float *t, float *h) {
   *t = dht.readTemperature();
   return !isnan(*t) && !isnan(*h);
 #else
-  // TMP36: Vout = 500 mV + 10 mV per C. Average a burst of readings against the 1.1 V reference
-  // (about 1.07 mV, 0.1 C, per ADC step; range -50 to +60 C).
+  // TMP36: Vout = 500 mV + 10 mV per C. Average a burst of readings against the internal reference
+  // (range -50 C to +60 C on the R3, to +100 C on the R4).
   *h = NAN;
   for (uint8_t i = 0; i < TMP36_DISCARD; i++) analogRead(TMP36_PIN);
   unsigned long sum = 0;
-  int lo = 1023, hi = 0;
+  long lo = ADC_COUNTS - 1, hi = 0;
   for (uint8_t i = 0; i < TMP36_SAMPLES; i++) {
     int v = analogRead(TMP36_PIN);
     sum += v;
@@ -209,11 +218,11 @@ static bool read_sensor(float *t, float *h) {
     if (v > hi) hi = v;
   }
   // 0 V or full scale means a missing/reversed sensor; a wide spread means a loose (floating) wire
-  if (lo <= 0 || hi >= 1023 || hi - lo > TMP36_MAX_SPREAD) {
+  if (lo <= 0 || hi >= (long)ADC_COUNTS - 1 || (hi - lo) * AREF_MV / ADC_COUNTS > TMP36_MAX_SPREAD_MV) {
     *t = NAN;
     return false;
   }
-  float mv = (float)sum / TMP36_SAMPLES * AREF_MV / 1024.0;
+  float mv = (float)sum / TMP36_SAMPLES * AREF_MV / ADC_COUNTS;
   *t = (mv - 500.0) / 10.0;
   return true;
 #endif
@@ -249,7 +258,10 @@ void setup() {
 #if USE_DHT22
   dht.begin();
 #else
-  analogReference(INTERNAL);   // 1.1 V: five times finer steps than the 5 V default
+#if defined(ARDUINO_ARCH_RENESAS)
+  analogReadResolution(ADC_BITS);
+#endif
+  analogReference(ANALOG_REF);  // internal reference: much finer steps than the 5 V default
 #endif
   lcd.init();
   lcd.backlight();

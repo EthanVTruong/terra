@@ -1,6 +1,7 @@
 // Host driver: compiles the real sketch, feeds it a temperature per sample from stdin
 // (one number per line, "nan" = failed read) and prints its serial output plus a final state line.
-// Build with -DUSE_DHT22=1 for the DHT22 variant; the default is the TMP36 on A0.
+// Build with -DUSE_DHT22=1 for the DHT22 variant; the default is the TMP36 on A0 of a classic UNO R3,
+// and -DARDUINO_ARCH_RENESAS builds it as for an UNO R4 (14-bit ADC, 1.5 V reference).
 #include <iostream>
 #include <vector>
 #include "Arduino.h"
@@ -30,8 +31,9 @@ int analogRead(uint8_t) {
   }
   left--;
   if (isnan(t)) return 0;
-  long counts = std::lround((500.0 + 10.0 * t) / AREF_MV * 1024.0);
-  return (int)(counts < 0 ? 0 : (counts > 1023 ? 1023 : counts));
+  long counts = std::lround((500.0 + 10.0 * t) / AREF_MV * ADC_COUNTS);
+  long top = (long)ADC_COUNTS - 1;
+  return (int)(counts < 0 ? 0 : (counts > top ? top : counts));
 }
 
 int main() {

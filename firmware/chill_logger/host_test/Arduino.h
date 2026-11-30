@@ -18,6 +18,7 @@ using std::isnan;
 #define INTERNAL 3
 #define DEFAULT 1
 #define AR_INTERNAL 4
+#define AR_DEFAULT 5
 
 extern unsigned long sim_ms;
 extern unsigned long sim_tones;
@@ -25,7 +26,8 @@ inline unsigned long millis() { return sim_ms; }
 inline void delay(unsigned long ms) { sim_ms += ms; }
 inline void pinMode(int, int) {}
 inline void tone(int, unsigned int, unsigned long) { sim_tones++; }
-inline void analogReference(uint8_t) {}
+extern int sim_ref;
+inline void analogReference(uint8_t mode) { sim_ref = mode; }
 inline void analogReadResolution(int) {}
 int analogRead(uint8_t pin);   // defined in main.cpp (simulated TMP36)
 

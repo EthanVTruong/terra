@@ -47,7 +47,7 @@ board's internal reference:
 
 | Board | Reference | Resolution | Range |
 | --- | --- | --- | --- |
-| UNO R4 Minima / WiFi | 1.5 V (`AR_INTERNAL`), 14-bit | about 0.01 C per step | -50 to +100 C |
+| UNO R4 Minima / WiFi | `AR_INTERNAL`, 14-bit (1.43 V per the Minima's board core; documented as 1.5 V) | about 0.01 C per step | -50 to about +90 C |
 | UNO R3 (classic) | 1.1 V (`INTERNAL`), 10-bit | about 0.1 C per step | -50 to +60 C |
 
 Resolution is not accuracy. Two things limit accuracy:
@@ -69,9 +69,15 @@ Resolution is not accuracy. Two things limit accuracy:
 | Sensor read fails | `SENSOR ERROR` | after 3 failures in a row: three short beeps each minute until it reads again |
 | Device count reaches `CHILL_TARGET_H` | - | one long beep (once; remembered in EEPROM) |
 
-A TMP36 read fails when the input sits at 0 V or full scale (sensor missing, reversed or above
-60 C), or when the 64 readings spread over more than about 4 C (a loose wire leaves the pin
-floating).
+Each sample sorts 64 readings and averages the middle half, so a stray reading cannot fail or skew
+it. A read fails when the median sits at 0 V (`SENSOR ERR 0V`: sensor missing or not on A0) or at
+full scale (`SENSOR ERR HIGH`), or when the middle half spreads over more than about 2 C
+(`SENSOR ERR NOISY`: loose wire, nothing on A0). On `HIGH` the sketch measures A0 against the 5 V
+supply and prints the voltage: 100-1400 mV is a working TMP36, so the internal reference is the
+problem and the sketch switches to the 5 V reference for the rest of the session (less accurate:
+it follows the USB supply, so calibrate with the same power source); more than that means the middle
+leg is tied to 5V or the sensor is reversed. Every failed read prints a `# sensor fault` line
+with the numbers, and `?` prints a live A0 reading.
 
 The on-device count adds one hour when the mean of an uptime hour (60 readings, at least 45 good)
 is between 0 and 7.2 C. It survives power loss (EEPROM, written at most once an hour) and is

@@ -41,17 +41,24 @@
 #define TMP36_PIN A0
 #if defined(ARDUINO_ARCH_RENESAS)  // UNO R4 Minima / WiFi (Renesas RA4M1)
 #define ADC_BITS 14               // ~0.09 mV = 0.01 C per step
-#define AREF_MV 1500.0            // AR_INTERNAL; any error in it is removed by the calibration offset
+#ifdef AR_INTERNAL_VOLTAGE
+#define AREF_MV (AR_INTERNAL_VOLTAGE * 1000.0)   // the board core's figure (1.43 V on the Minima)
+#else
+#define AREF_MV 1500.0            // AR_INTERNAL as documented; the calibration offset removes any error
+#endif
 #define ANALOG_REF AR_INTERNAL
+#define SUPPLY_REF AR_DEFAULT
 #else                             // classic UNO R3 (ATmega328P)
 #define ADC_BITS 10               // ~1.07 mV = 0.1 C per step
 #define AREF_MV 1100.0            // INTERNAL, 1.0-1.2 V per board: measure AREF to GND with a
 #define ANALOG_REF INTERNAL       // multimeter (sketch running) and put it here
+#define SUPPLY_REF DEFAULT
 #endif
+#define SUPPLY_MV 5000.0          // 5 V reference: a fallback if the internal one reads full scale
 #define ADC_COUNTS (1UL << ADC_BITS)
-#define TMP36_SAMPLES 64          // ADC readings averaged per sample
+#define TMP36_SAMPLES 64          // ADC readings per sample; the middle half is averaged
 #define TMP36_DISCARD 4           // first readings after switching pins/reference are unreliable
-#define TMP36_MAX_SPREAD_MV 40.0  // more spread than this (~4 C) within one burst = loose or floating wire
+#define TMP36_MAX_IQR_MV 20.0     // middle half of a burst wider than this (~2 C) = loose or floating wire
 #define DHT_PIN 2
 #define DHT_TYPE DHT22
 #define BUZZER_PIN 8
@@ -88,7 +95,10 @@ static float hour_sum = 0.0;
 static uint8_t fail_streak = 0;
 static const char *fault = "";          // short reason for the last failed read (LCD + serial)
 #if !USE_DHT22
-static float diag_lo_mv = 0, diag_hi_mv = 0, diag_mean_mv = 0;   // last TMP36 burst, for diagnosis
+static float ref_mv = AREF_MV;          // reference in use (switches to SUPPLY_MV if the internal one fails)
+static bool on_supply_ref = false;
+static float diag_lo_mv = 0, diag_hi_mv = 0, diag_mid_mv = 0;   // last TMP36 burst, for diagnosis
+static float diag_supply_mv = NAN;      // A0 against the 5 V reference, when the internal one read full scale
 #endif
 
 static bool read_sensor(float *t, float *h);
@@ -189,15 +199,24 @@ static void print_fault() {
   Serial.print(F("# sensor fault "));
   Serial.print(fault);
 #if !USE_DHT22
-  Serial.print(F(": A0 min "));
+  Serial.print(F(": A0 typical "));
+  Serial.print(diag_mid_mv, 1);
+  Serial.print(F(" mV (min "));
   Serial.print(diag_lo_mv, 1);
-  Serial.print(F(" mV, max "));
+  Serial.print(F(", max "));
   Serial.print(diag_hi_mv, 1);
-  Serial.print(F(" mV. "));
+  Serial.print(F(", reference "));
+  Serial.print(ref_mv, 0);
+  Serial.print(F(" mV). "));
   if (fault[0] == '0') {
     Serial.println(F("A0 sees 0 V: middle leg not on A0, or the TMP36 has no 5V/GND."));
   } else if (fault[0] == 'H') {
-    Serial.println(F("A0 above the reference: remove the old 10k pull-up; check the TMP36 is not reversed."));
+    if (!isnan(diag_supply_mv)) {
+      Serial.print(F("Against 5 V, A0 is "));
+      Serial.print(diag_supply_mv, 0);
+      Serial.print(F(" mV; a TMP36 gives 100-1400 mV. "));
+    }
+    Serial.println(F("Middle leg tied to 5V (shorted row or old pull-up), or the TMP36 is reversed (hot?)."));
   } else {
     Serial.println(F("Readings jump around: loose wire or nothing on A0."));
   }
@@ -225,13 +244,15 @@ static void handle_serial() {
 #if !USE_DHT22
       float t, h;
       bool ok = read_sensor(&t, &h);
-      Serial.print(F("# A0 mean "));
-      Serial.print(diag_mean_mv, 1);
+      Serial.print(F("# A0 typical "));
+      Serial.print(diag_mid_mv, 1);
       Serial.print(F(" mV (min "));
       Serial.print(diag_lo_mv, 1);
       Serial.print(F(", max "));
       Serial.print(diag_hi_mv, 1);
-      Serial.print(F(") -> "));
+      Serial.print(F(", reference "));
+      Serial.print(ref_mv, 0);
+      Serial.print(F(" mV) -> "));
       if (ok) {
         Serial.print(t, 1);
         Serial.println(F(" C"));
@@ -243,6 +264,29 @@ static void handle_serial() {
   }
 }
 
+#if !USE_DHT22
+// One burst of TMP36 readings, sorted (insertion sort; 64 values).
+static void burst(int *a) {
+  for (uint8_t i = 0; i < TMP36_DISCARD; i++) analogRead(TMP36_PIN);
+  for (uint8_t i = 0; i < TMP36_SAMPLES; i++) {
+    int v = analogRead(TMP36_PIN);
+    uint8_t j = i;
+    while (j > 0 && a[j - 1] > v) {
+      a[j] = a[j - 1];
+      j--;
+    }
+    a[j] = v;
+  }
+}
+
+// Mean of the middle half of a sorted burst, in ADC counts.
+static float middle_mean(const int *a) {
+  long sum = 0;
+  for (uint8_t i = TMP36_SAMPLES / 4; i < 3 * TMP36_SAMPLES / 4; i++) sum += a[i];
+  return (float)sum / (TMP36_SAMPLES / 2);
+}
+#endif
+
 // Reads the sensor into t (C) and h (% RH, NaN for the TMP36). Returns false on a failed read.
 static bool read_sensor(float *t, float *h) {
 #if USE_DHT22
@@ -251,29 +295,43 @@ static bool read_sensor(float *t, float *h) {
   fault = "READ";
   return !isnan(*t) && !isnan(*h);
 #else
-  // TMP36: Vout = 500 mV + 10 mV per C. Average a burst of readings against the internal reference
-  // (range -50 C to +60 C on the R3, to +100 C on the R4).
+  // TMP36: Vout = 500 mV + 10 mV per C, read against the internal reference (range -50 C to +60 C
+  // on the R3, to about +90 C on the R4). The median and the middle half of a sorted burst are used,
+  // so a stray reading cannot fail or skew a sample.
   *h = NAN;
-  for (uint8_t i = 0; i < TMP36_DISCARD; i++) analogRead(TMP36_PIN);
-  unsigned long sum = 0;
-  long lo = ADC_COUNTS - 1, hi = 0;
-  for (uint8_t i = 0; i < TMP36_SAMPLES; i++) {
-    int v = analogRead(TMP36_PIN);
-    sum += v;
-    if (v < lo) lo = v;
-    if (v > hi) hi = v;
+  static int a[TMP36_SAMPLES];
+  const long top = (long)ADC_COUNTS - 1;
+  burst(a);
+  if (a[TMP36_SAMPLES / 2] >= top && !on_supply_ref) {
+    // Full scale against the internal reference: measure against 5 V to tell a wiring fault (A0
+    // really high) from a reference problem, and keep the 5 V reference if A0 looks like a TMP36.
+    analogReference(SUPPLY_REF);
+    delay(5);
+    burst(a);
+    diag_supply_mv = middle_mean(a) * SUPPLY_MV / ADC_COUNTS;
+    if (diag_supply_mv > 100.0 && diag_supply_mv < 1400.0) {
+      on_supply_ref = true;
+      ref_mv = SUPPLY_MV;
+      Serial.println(F("# internal reference reads full scale; switched to the 5 V reference"));
+    } else {
+      analogReference(ANALOG_REF);
+      delay(5);
+      burst(a);
+    }
   }
-  float mv = (float)sum / TMP36_SAMPLES * AREF_MV / ADC_COUNTS;
-  diag_lo_mv = lo * AREF_MV / ADC_COUNTS;
-  diag_hi_mv = hi * AREF_MV / ADC_COUNTS;
-  diag_mean_mv = mv;
-  // 0 V or full scale means a missing/reversed sensor; a wide spread means a loose (floating) wire
-  fault = lo <= 0 ? "0V" : (hi >= (long)ADC_COUNTS - 1 ? "HIGH" : "NOISY");
-  if (lo <= 0 || hi >= (long)ADC_COUNTS - 1 || diag_hi_mv - diag_lo_mv > TMP36_MAX_SPREAD_MV) {
+  const float k = ref_mv / ADC_COUNTS;
+  diag_lo_mv = a[0] * k;
+  diag_hi_mv = a[TMP36_SAMPLES - 1] * k;
+  diag_mid_mv = middle_mean(a) * k;
+  const long med = a[TMP36_SAMPLES / 2];
+  const float iqr_mv = (a[3 * TMP36_SAMPLES / 4] - a[TMP36_SAMPLES / 4]) * k;
+  // 0 V or full scale means a missing/reversed sensor; a wide middle half means a loose (floating) wire
+  fault = med <= 0 ? "0V" : (med >= top ? "HIGH" : "NOISY");
+  if (med <= 0 || med >= top || iqr_mv > TMP36_MAX_IQR_MV) {
     *t = NAN;
     return false;
   }
-  *t = (mv - 500.0) / 10.0;
+  *t = (diag_mid_mv - 500.0) / 10.0;
   return true;
 #endif
 }

@@ -99,13 +99,25 @@ def test_firmware_speaks_wire_v1(tmp_path, build):
     assert out.count("# sensor fault") == 4
 
 
+def _run(exe, tokens):
+    return subprocess.run([str(exe)], input="\n".join(tokens), capture_output=True, text=True, check=True).stdout
+
+
 @needs_gpp
 @pytest.mark.parametrize("build", ["tmp36-uno-r3", "tmp36-uno-r4"])
-def test_tmp36_fault_is_explained(tmp_path, build):
+def test_tmp36_faults_and_fallback(tmp_path, build):
     exe = _build(tmp_path, BUILDS[build])
-    # a reading far above the reference, as with the old 10k pull-up still fitted to the output
-    out = subprocess.run([str(exe)], input="20.0\n200.0", capture_output=True, text=True, check=True).stdout
-    assert "remove the old 10k pull-up" in out and "lcd0=[SENSOR ERR HIGH" in out.splitlines()[-1]
+    # a stray full-scale reading in each burst neither fails nor skews the sample
+    out = _run(exe, ["g21.3"] * 3)
+    assert [decode(x).temp_c for x in out.splitlines() if x.startswith("$")] == [21.3] * 3
+    # A0 really high (old pull-up / reversed sensor): HIGH, with the voltage measured against 5 V
+    out = _run(exe, ["20.0", "200.0"])
+    assert "lcd0=[SENSOR ERR HIGH" in out.splitlines()[-1]
+    assert "Against 5 V, A0 is 2500 mV" in out and "switched" not in out
+    # the internal reference reads full scale but A0 is a plausible TMP36: switch to 5 V and keep going
+    out = _run(exe, ["b21.3"] * 3)
+    assert "switched to the 5 V reference" in out
+    assert [decode(x).temp_c for x in out.splitlines() if x.startswith("$")] == [21.3] * 3
 
 
 @needs_gpp

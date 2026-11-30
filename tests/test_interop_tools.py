@@ -95,6 +95,17 @@ def test_firmware_speaks_wire_v1(tmp_path, build):
     state = out.splitlines()[-1]
     assert "chill_h=2.0" in state and "lcd1=[Chill hours 2" in state
     assert int(state.split("tones=")[1].split()[0]) >= 1 + 3 * 2   # start chirp + two rounds of 3 beeps
+    assert ("lcd0=[SENSOR ERR READ" if build == "dht22" else "lcd0=[SENSOR ERR 0V") in state
+    assert out.count("# sensor fault") == 4
+
+
+@needs_gpp
+@pytest.mark.parametrize("build", ["tmp36-uno-r3", "tmp36-uno-r4"])
+def test_tmp36_fault_is_explained(tmp_path, build):
+    exe = _build(tmp_path, BUILDS[build])
+    # a reading far above the reference, as with the old 10k pull-up still fitted to the output
+    out = subprocess.run([str(exe)], input="20.0\n200.0", capture_output=True, text=True, check=True).stdout
+    assert "remove the old 10k pull-up" in out and "lcd0=[SENSOR ERR HIGH" in out.splitlines()[-1]
 
 
 @needs_gpp

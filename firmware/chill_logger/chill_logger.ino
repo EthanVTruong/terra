@@ -86,6 +86,12 @@ static unsigned long hour_samples = 0;   // samples taken in the current uptime 
 static unsigned long hour_good = 0;      // of those, successful reads
 static float hour_sum = 0.0;
 static uint8_t fail_streak = 0;
+static const char *fault = "";          // short reason for the last failed read (LCD + serial)
+#if !USE_DHT22
+static float diag_lo_mv = 0, diag_hi_mv = 0, diag_mean_mv = 0;   // last TMP36 burst, for diagnosis
+#endif
+
+static bool read_sensor(float *t, float *h);
 
 // ---- helpers ----------------------------------------------------------------------------------
 static void beep(unsigned int ms) {
@@ -153,7 +159,7 @@ static void show(float t, float h, bool ok) {
     dtostrf(t, 6, 1, n1);
     snprintf(text, sizeof(text), "Temp %s C", n1);
   } else {
-    snprintf(text, sizeof(text), "SENSOR ERROR");
+    snprintf(text, sizeof(text), "SENSOR ERR %s", fault);   // e.g. "SENSOR ERR 0V"
   }
   lcd_row(0, text);
   dtostrf(saved.chill_h, 0, 0, n1);
@@ -178,6 +184,28 @@ static void close_hour() {
   hour_sum = 0.0;
 }
 
+// '#' lines are for people; the backend ignores them.
+static void print_fault() {
+  Serial.print(F("# sensor fault "));
+  Serial.print(fault);
+#if !USE_DHT22
+  Serial.print(F(": A0 min "));
+  Serial.print(diag_lo_mv, 1);
+  Serial.print(F(" mV, max "));
+  Serial.print(diag_hi_mv, 1);
+  Serial.print(F(" mV. "));
+  if (fault[0] == '0') {
+    Serial.println(F("A0 sees 0 V: middle leg not on A0, or the TMP36 has no 5V/GND."));
+  } else if (fault[0] == 'H') {
+    Serial.println(F("A0 above the reference: remove the old 10k pull-up; check the TMP36 is not reversed."));
+  } else {
+    Serial.println(F("Readings jump around: loose wire or nothing on A0."));
+  }
+#else
+  Serial.println(F(": check the DHT22 wiring and its pull-up on D2."));
+#endif
+}
+
 static void handle_serial() {
   while (Serial.available()) {
     char c = (char)Serial.read();
@@ -194,6 +222,23 @@ static void handle_serial() {
       Serial.print(SAMPLE_MS);
       Serial.print(F(" chill_h "));
       Serial.println(saved.chill_h, 1);
+#if !USE_DHT22
+      float t, h;
+      bool ok = read_sensor(&t, &h);
+      Serial.print(F("# A0 mean "));
+      Serial.print(diag_mean_mv, 1);
+      Serial.print(F(" mV (min "));
+      Serial.print(diag_lo_mv, 1);
+      Serial.print(F(", max "));
+      Serial.print(diag_hi_mv, 1);
+      Serial.print(F(") -> "));
+      if (ok) {
+        Serial.print(t, 1);
+        Serial.println(F(" C"));
+      } else {
+        print_fault();
+      }
+#endif
     }
   }
 }
@@ -203,6 +248,7 @@ static bool read_sensor(float *t, float *h) {
 #if USE_DHT22
   *h = dht.readHumidity();
   *t = dht.readTemperature();
+  fault = "READ";
   return !isnan(*t) && !isnan(*h);
 #else
   // TMP36: Vout = 500 mV + 10 mV per C. Average a burst of readings against the internal reference
@@ -217,12 +263,16 @@ static bool read_sensor(float *t, float *h) {
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }
+  float mv = (float)sum / TMP36_SAMPLES * AREF_MV / ADC_COUNTS;
+  diag_lo_mv = lo * AREF_MV / ADC_COUNTS;
+  diag_hi_mv = hi * AREF_MV / ADC_COUNTS;
+  diag_mean_mv = mv;
   // 0 V or full scale means a missing/reversed sensor; a wide spread means a loose (floating) wire
-  if (lo <= 0 || hi >= (long)ADC_COUNTS - 1 || (hi - lo) * AREF_MV / ADC_COUNTS > TMP36_MAX_SPREAD_MV) {
+  fault = lo <= 0 ? "0V" : (hi >= (long)ADC_COUNTS - 1 ? "HIGH" : "NOISY");
+  if (lo <= 0 || hi >= (long)ADC_COUNTS - 1 || diag_hi_mv - diag_lo_mv > TMP36_MAX_SPREAD_MV) {
     *t = NAN;
     return false;
   }
-  float mv = (float)sum / TMP36_SAMPLES * AREF_MV / ADC_COUNTS;
   *t = (mv - 500.0) / 10.0;
   return true;
 #endif
@@ -241,6 +291,7 @@ static void sample() {
   } else {
     if (fail_streak < 255) fail_streak++;
     send_record(NAN, NAN, "ERR_READ");
+    print_fault();
     if (fail_streak >= FAIL_ALARM_READS) {   // three short beeps each minute until it reads again
       beep(120);
       beep(120);

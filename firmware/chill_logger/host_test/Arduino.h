@@ -48,6 +48,7 @@ struct SerialStub {
   void print(char c) { std::fputc(c, stdout); }
   void print(unsigned long v) { std::printf("%lu", v); }
   void print(float v, int d) { std::printf("%.*f", d, v); }
+  void print(double v, int d) { std::printf("%.*f", d, v); }
   void println(const char *s) { std::printf("%s\n", s); }
   void println(float v, int d) { std::printf("%.*f\n", d, v); }
 };

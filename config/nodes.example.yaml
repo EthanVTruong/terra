@@ -8,8 +8,8 @@ nodes:
     lon: -121.7617
     elevation_ft: 52
     tz: America/Los_Angeles
-    sensor: DHT22
-    sensor_sd_f: 0.45     # 1-sigma sensor error, degrees F (DHT22 +-0.5 C taken as ~2 sigma)
+    sensor: TMP36
+    sensor_sd_f: 0.9      # 1-sigma sensor error, degrees F (TMP36 after calibration; DHT22: 0.45)
     sample_interval_s: 60 # must match SAMPLE_MS in the sketch
     shield: monkey
     calibration_offset_c: 0.0   # from `chillwatch logger calibrate` (suggested_calibration_offset_c)

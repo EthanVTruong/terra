@@ -1,6 +1,6 @@
 # Interoperability layer: logger records, validation, reference fusion and chill
 
-This is the contract between the orchard logger (Arduino Uno + DHT22 in the monkey shield) and
+This is the contract between the orchard logger (Arduino Uno + TMP36 in the monkey shield) and
 everything that uses its data. Code: `backend/chillwatch/interop/` and `backend/chillwatch/chill/`.
 Settings: `config/thresholds.yaml` (`logger`, `fusion`, `chill`, `chill_summary`) and
 `config/nodes.yaml` (one entry per logger; copy `config/nodes.example.yaml`).
@@ -29,7 +29,7 @@ $CM1,orchard-1,42,2520000,4.6,81.2,OK,12.0*7D
 | `node_id` | must match a registry entry (`unknown_node` otherwise) |
 | `seq` | sample counter from boot; restarts at 1 after a reboot |
 | `uptime_ms` | `millis()`; wraps after ~49.7 days, handled as modulo 2^32 |
-| `temp_c`, `rh_pct` | one decimal; empty when the read failed |
+| `temp_c`, `rh_pct` | one decimal; empty when the read failed (`rh_pct` is always empty for the TMP36) |
 | `status` | `OK` or `ERR_READ` |
 | `chill_h` | the device's own running chill-hour count (advisory; recomputed by the backend) |
 | `CS` | XOR of every character between `$` and `*`, two upper-case hex digits (NMEA style) |
@@ -115,7 +115,7 @@ winters (the CIMIS model is), or frost nights will look like faults.
   median residual over the trailing 168 h, lagged 24 h, separately for night and day. Before enough
   history exists, the first learned offset of the same phase is used.
 * `z = (residual - offset) / sqrt(sd^2 + sensor_sd^2)`, with `sensor_sd_f` from the registry
-  (DHT22: 0.45 F).
+  (TMP36 after calibration: 0.9 F; a DHT22 would be 0.45 F).
 * **Flags** (Terra's detector rule): one hour with |z| >= 4 (`residual_extreme`), or five consecutive
   hours with |z| >= 2.5 (`residual_persistent`). Missing, invalid or unjudged hours reset the run.
   Flagged ok hours become suspect.

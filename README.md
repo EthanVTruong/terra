@@ -3,8 +3,8 @@
 **ENG 3, UC Davis - Nathan Ward, Carlo Repetto, Ken Nakao**
 
 A low-cost logger that hangs in an orchard tree and measures winter chill where the tree actually
-is, instead of at the nearest weather station. An Arduino Uno reads a DHT22 inside a decorative
-"monkey" radiation shield, shows temperature and chill on an LCD, and beeps when something is wrong.
+is, instead of at the nearest weather station. An Arduino Uno reads a TMP36 temperature sensor
+inside a decorative "monkey" radiation shield, shows temperature and chill on an LCD, and beeps when something is wrong.
 This repository holds the firmware, the data-validation layer that checks every reading, and the
 chill calculations (chill hours for the prototype, Dynamic Model Chill Portions for the final
 version).
@@ -12,12 +12,12 @@ version).
 ## How it works
 
 ```
-DHT22 in monkey shield -> Arduino Uno (LCD + buzzer) -> USB serial -> laptop / Pi bridge (UTC stamp)
+TMP36 in monkey shield -> Arduino Uno (LCD + buzzer) -> USB serial -> laptop / Pi bridge (UTC stamp)
    -> validation (rules + coverage) -> cross-check against nearby CIMIS stations
       (physics estimate + ML estimate, weighted by their uncertainty) -> chill totals + report
 ```
 
-* **On the tree**: one reading a minute. The LCD shows temperature, humidity and a running
+* **On the tree**: one reading a minute. The LCD shows the temperature and a running
   chill-hour count saved in EEPROM. Three short beeps every minute while the sensor fails to read,
   and one long beep when the chill target is reached.
 * **On the computer**: every line is checksummed, time-stamped and checked (duplicates, reboots,
@@ -32,14 +32,14 @@ DHT22 in monkey shield -> Arduino Uno (LCD + buzzer) -> USB serial -> laptop / P
 
 | Part | Uno pin |
 | --- | --- |
-| DHT22 data (10 kOhm pull-up from data to 5V) | D2 |
-| DHT22 VCC / GND | 5V / GND |
+| TMP36, flat face toward you, legs down: left / middle (Vout) / right | 5V / A0 / GND |
+| AREF | leave unconnected (the sketch uses the internal 1.1 V reference) |
 | Buzzer + (other leg to GND) | D8 |
 | I2C LCD 16x2 backpack: SDA / SCL / VCC / GND | A4 / A5 / 5V / GND |
 
-Firmware: [firmware/chill_logger](firmware/chill_logger/README.md). Install the "DHT sensor
-library" (Adafruit), "Adafruit Unified Sensor" and "LiquidCrystal I2C" libraries, set `NODE_ID`,
-and upload.
+Firmware: [firmware/chill_logger](firmware/chill_logger/README.md). Install the "LiquidCrystal I2C"
+library (Frank de Brabander), set `NODE_ID`, and upload. A DHT22 also works: set `USE_DHT22 1` and
+wire it to D2 with a 10 kOhm pull-up.
 
 ## Quick start
 

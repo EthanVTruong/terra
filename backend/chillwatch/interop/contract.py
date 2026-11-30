@@ -10,7 +10,7 @@ Three layers meet here:
   hour-ending ``ts``, ``temp_f`` and a ``qc_source`` status. The chill models, the physics and the
   ML core all read this one shape.
 
-Units: the device speaks degrees Celsius (the DHT22's native unit); the backend stores degrees
+Units: the device speaks degrees Celsius (the sensors' native unit); the backend stores degrees
 Fahrenheit like the rest of ChillWatch. Conversion happens once, in :func:`samples_to_hourly`.
 """
 
@@ -95,10 +95,11 @@ class Node:
     elevation_ft: float
     name: str = ""
     tz: str = "America/Los_Angeles"
-    sensor: str = "DHT22"
+    sensor: str = "TMP36"
     # 1-sigma sensor error in degrees F, added to the reference uncertainty when scoring.
-    # DHT22 datasheet accuracy is +-0.5 C (0.9 F); treated as ~2 sigma -> 0.45 F.
-    sensor_sd_f: float = 0.45
+    # TMP36: +-1 C typical, mostly a fixed offset that calibration_offset_c removes; the rest
+    # (nonlinearity, 1.1 V reference drift) taken as 0.5 C = 0.9 F. A DHT22 (+-0.5 C) would use 0.45 F.
+    sensor_sd_f: float = 0.9
     sample_interval_s: int = 60
     shield: str = ""
     # Subtracted from every reading before validation; set it from ``chillwatch logger calibrate``

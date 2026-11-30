@@ -3,8 +3,9 @@
     $CM1,<node_id>,<seq>,<uptime_ms>,<temp_c>,<rh_pct>,<status>,<chill_h>*<CS>
 
 * ``$`` starts a record; anything before it on the line (boot messages, noise) is ignored.
-* ``temp_c`` / ``rh_pct`` have one decimal and are empty when the sensor read failed.
-* ``status`` is ``OK`` or an error code (``ERR_READ`` when the DHT22 did not answer).
+* ``temp_c`` / ``rh_pct`` have one decimal and are empty when the sensor read failed (``rh_pct`` is
+  always empty for the TMP36, which has no humidity).
+* ``status`` is ``OK`` or an error code (``ERR_READ`` when the sensor read failed).
 * ``chill_h`` is the device's own running chill-hour count shown on the LCD. It is advisory;
   the backend recomputes chill from validated hourly data.
 * ``CS`` is two upper-case hex digits: XOR of every character between ``$`` and ``*``

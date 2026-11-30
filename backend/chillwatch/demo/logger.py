@@ -21,7 +21,7 @@ DEFAULT_FAULTS: dict[str, tuple[str, str]] = {
     "outage": ("2025-11-20 00:00", "2025-11-20 10:00"),     # host asleep: lines never captured
     "warm": ("2025-12-01 06:00", "2025-12-01 18:00"),       # +6 C, e.g. sun reaching the sensor
     "stuck": ("2025-12-05 00:00", "2025-12-05 05:00"),      # sensor repeats one value
-    "err_read": ("2025-11-10 12:00", "2025-11-10 12:05"),   # DHT22 did not answer once
+    "err_read": ("2025-11-10 12:00", "2025-11-10 12:05"),   # sensor read failed once
     "corrupt": ("2025-11-12 03:00", "2025-11-12 03:05"),    # one line garbled on the cable
     "reboot": ("2025-11-25 18:00", "2025-11-25 18:05"),     # power blip: seq and uptime restart
 }

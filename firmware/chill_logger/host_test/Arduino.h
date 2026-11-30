@@ -14,6 +14,9 @@ using std::isnan;
 
 #define F(s) (s)
 #define OUTPUT 1
+#define A0 14
+#define INTERNAL 3
+#define DEFAULT 1
 
 extern unsigned long sim_ms;
 extern unsigned long sim_tones;
@@ -21,6 +24,8 @@ inline unsigned long millis() { return sim_ms; }
 inline void delay(unsigned long ms) { sim_ms += ms; }
 inline void pinMode(int, int) {}
 inline void tone(int, unsigned int, unsigned long) { sim_tones++; }
+inline void analogReference(uint8_t) {}
+int analogRead(uint8_t pin);   // defined in main.cpp (simulated TMP36)
 
 inline char *dtostrf(double v, signed char width, unsigned char prec, char *out) {
   std::sprintf(out, "%*.*f", (int)width, (int)prec, v);

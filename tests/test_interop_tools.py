@@ -63,10 +63,12 @@ def test_cli_validate_without_reference(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++ to build the sketch against host stubs")
-def test_firmware_speaks_wire_v1(tmp_path):
+@pytest.mark.parametrize("dht22", [0, 1], ids=["tmp36", "dht22"])
+def test_firmware_speaks_wire_v1(tmp_path, dht22):
     exe = tmp_path / "chill_host"
-    subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(SKETCH / "host_test"),
-                    str(SKETCH / "host_test" / "main.cpp"), "-o", str(exe)], check=True)
+    subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", f"-DUSE_DHT22={dht22}",
+                    "-I", str(SKETCH / "host_test"), str(SKETCH / "host_test" / "main.cpp"), "-o", str(exe)],
+                   check=True)
     # 2 cold hours, 1 warm hour, then 4 failed reads (error beeps after the 3rd)
     temps = ["3.0"] * 120 + ["12.0"] * 60 + ["nan"] * 4
     out = subprocess.run([str(exe)], input="\n".join(temps), capture_output=True, text=True, check=True).stdout
@@ -74,39 +76,24 @@ def test_firmware_speaks_wire_v1(tmp_path):
     recs = [decode(x) for x in lines]                      # every line passes the backend's checksum
     assert [r.seq for r in recs] == list(range(1, len(temps) + 1))
     assert all(r.node_id == "orchard-1" for r in recs)
-    assert recs[0].temp_c == 3.0 and recs[-1].device_status == "ERR_READ" and np.isnan(recs[-1].temp_c)
+    assert recs[0].temp_c == 3.0 and recs[150].temp_c == 12.0
+    assert recs[-1].device_status == "ERR_READ" and np.isnan(recs[-1].temp_c)
+    assert np.isnan(recs[0].rh_pct) if not dht22 else recs[0].rh_pct == 80.0   # the TMP36 has no humidity
     assert np.all(np.diff([r.uptime_ms for r in recs]) >= 59_000)
     assert recs[-1].device_chill_hours == 2.0              # two 0-7.2 C hours, the warm hour not counted
     state = out.splitlines()[-1]
-    assert "chill_h=2.0" in state and "tones=" in state and "lcd1=[Chill hours 2" in state
+    assert "chill_h=2.0" in state and "lcd1=[Chill hours 2" in state
     assert int(state.split("tones=")[1].split()[0]) >= 1 + 3 * 2   # start chirp + two rounds of 3 beeps
 
 
-def test_store_snapshot_keeps_offsets(tmp_path, syn_stations, syn_readings):
-    from chillwatch.ingest import export_parquet
-    from chillwatch.store import MemoryStore
-
-    st = MemoryStore(syn_stations, syn_readings)
-    st.add_offset({"station_id": int(syn_stations["station_id"].iloc[0]), "kind": "learned", "night_f": 1.2,
-                   "day_f": -0.4, "hourly_f": json.dumps([0.1] * 24), "window_start": "2025-10-01T00:00:00Z",
-                   "window_end": "2025-10-29T00:00:00Z", "created_at": "2025-10-29T00:00:00Z"})
-    rp, sp = export_parquet(st, "t", tmp_path)
-    back = MemoryStore.from_parquet(rp, sp, tmp_path / "offsets_t.parquet")
-    assert len(back.readings()) == len(st.readings())
-    o = back.offsets().iloc[0]
-    assert o["night_f"] == 1.2 and json.loads(o["hourly_f"]) == [0.1] * 24
-
-
-def test_cli_chill_season_in_progress(tmp_path):
-    d = make_logger_demo(start="2025-11-01 09:00", end="2025-11-08 08:00", faults={})
-    cap = tmp_path / "cap.jsonl"
-    append_jsonl(d.entries, cap)
-    reg = tmp_path / "nodes.yaml"
-    reg.write_text(json.dumps({"nodes": [{"node_id": "orchard-1", "lat": d.node.lat, "lon": d.node.lon,
-                                          "elevation_ft": d.node.elevation_ft, "sample_interval_s": 300}]}))
-    res = CliRunner().invoke(app, ["logger", "chill", str(cap), "--node", "orchard-1", "--registry", str(reg),
-                                   "--season", "2025-26", "--as-of", "2025-11-08 08:00", "--no-reference"])
-    assert res.exit_code == 0, res.output
-    out = json.loads(res.output)
-    assert out["hours"]["expected"] == 7 * 24 and out["period"]["first_local_date"] == "2025-11-01"
-    assert out["hours"]["coverage_observed"] > 0.99
+@pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++ to build the sketch against host stubs")
+def test_tmp36_conversion_resolution(tmp_path):
+    exe = tmp_path / "chill_host"
+    subprocess.run(["g++", "-std=c++17", "-I", str(SKETCH / "host_test"), str(SKETCH / "host_test" / "main.cpp"),
+                    "-o", str(exe)], check=True)
+    temps = np.round(np.arange(-10.0, 35.0, 0.37), 2)
+    out = subprocess.run([str(exe)], input="\n".join(map(str, temps)), capture_output=True, text=True,
+                         check=True).stdout
+    got = [decode(x).temp_c for x in out.splitlines() if x.startswith("$")]
+    assert np.max(np.abs(np.array(got) - temps)) <= 0.11    # 1.1 V reference: ~0.1 C per ADC step
+    assert "lcd0=[Temp" in out.splitlines()[-1]

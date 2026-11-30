@@ -12,8 +12,8 @@ readings. A chill total is only useful if you know how much of it was actually m
 
 ## What the system does
 
-1. **Measure**: Arduino Uno + DHT22 in a decorative "monkey" radiation shield, hung from a branch
-   with a hook. One reading a minute. Temperature, humidity and a running chill-hour count on a
+1. **Measure**: Arduino Uno + TMP36 analog temperature sensor in a decorative "monkey" radiation shield, hung from a branch
+   with a hook. One reading a minute. Temperature and a running chill-hour count on a
    16x2 I2C LCD; a buzzer for sensor errors and for reaching the chill target.
 2. **Transfer**: every reading is a checksummed text line on USB serial (wire v1). A laptop or
    Raspberry Pi stamps it with UTC time and appends it to a capture file.

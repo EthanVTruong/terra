@@ -1,7 +1,10 @@
 // Orchard chill logger - Arduino Uno firmware (ENG 3 chill monitor)
 //
-// Hardware (matches the project circuit):
-//   DHT22 data  -> D2, with a 10 kOhm pull-up from D2 to 5V
+// Hardware:
+//   TMP36 (default sensor), flat face toward you, legs down:
+//     left leg -> 5V, middle leg (Vout) -> A0, right leg -> GND. No pull-up resistor.
+//     Leave the AREF pin unconnected: the sketch uses the Uno's internal 1.1 V reference.
+//   or DHT22 (set USE_DHT22 to 1): data -> D2 with a 10 kOhm pull-up from D2 to 5V
 //   Buzzer +    -> D8 (other leg to GND)
 //   I2C LCD 16x2 backpack: SDA -> A4, SCL -> A5, VCC -> 5V, GND -> GND (address 0x27; try 0x3F if blank)
 //
@@ -14,13 +17,19 @@
 // on uptime hours, saved in EEPROM). The backend recomputes chill hours and Chill Portions from the
 // validated, time-stamped record, so the logger never has to know the date.
 //
-// Libraries (Arduino Library Manager): "DHT sensor library" (Adafruit) + "Adafruit Unified Sensor",
-// "LiquidCrystal I2C" (Frank de Brabander).
+// Libraries (Arduino Library Manager): "LiquidCrystal I2C" (Frank de Brabander); for the DHT22 only,
+// "DHT sensor library" (Adafruit) + "Adafruit Unified Sensor".
 //
 // Serial commands (9600 baud, newline): R = reset the chill count, ? = print settings.
 
+#ifndef USE_DHT22
+#define USE_DHT22 0               // 0 = TMP36 on A0 (the team's sensor); 1 = DHT22 on D2
+#endif
+
 #include <Arduino.h>
+#if USE_DHT22
 #include <DHT.h>
+#endif
 #include <EEPROM.h>
 #include <LiquidCrystal_I2C.h>
 #include <Wire.h>
@@ -28,6 +37,12 @@
 // ---- settings: keep NODE_ID equal to node_id in config/nodes.yaml -------------------------------
 #define NODE_ID "orchard-1"
 #define SAMPLE_MS 60000UL         // one reading per minute (sample_interval_s: 60)
+#define TMP36_PIN A0
+#define AREF_MV 1100.0            // internal reference, nominally 1.1 V but 1.0-1.2 V per board: measure
+                                  // AREF to GND with a multimeter (sketch running) and put it here
+#define TMP36_SAMPLES 64          // ADC readings averaged per sample (~0.1 C resolution)
+#define TMP36_DISCARD 4           // first readings after switching pins/reference are unreliable
+#define TMP36_MAX_SPREAD 40       // ADC counts (~4 C) within one burst = loose or floating wire
 #define DHT_PIN 2
 #define DHT_TYPE DHT22
 #define BUZZER_PIN 8
@@ -41,7 +56,12 @@
 
 static const unsigned long SAMPLES_PER_HOUR = 3600000UL / SAMPLE_MS;
 
+#if USE_DHT22
 DHT dht(DHT_PIN, DHT_TYPE);
+#define SENSOR_NAME "DHT22"
+#else
+#define SENSOR_NAME "TMP36"
+#endif
 LiquidCrystal_I2C lcd(LCD_ADDR, 16, 2);
 
 struct Saved {
@@ -105,8 +125,8 @@ static void send_record(float t, float h, const char *status) {
   Serial.println(tail);
 }
 
-// Row 0: "T  4.6C  RH 81% " (or "SENSOR ERROR"); row 1: "Chill hours 427 ". Each row is padded to
-// 16 characters so old digits are overwritten.
+// Row 0: "Temp   4.6 C" (TMP36) or "T  4.6C  RH 81%" (DHT22), or "SENSOR ERROR"; row 1: "Chill hours 427".
+// Each row is padded to 16 characters so old digits are overwritten.
 static void lcd_row(uint8_t row, const char *text) {
   char line[17];
   snprintf(line, sizeof(line), "%-16s", text);
@@ -116,10 +136,13 @@ static void lcd_row(uint8_t row, const char *text) {
 
 static void show(float t, float h, bool ok) {
   char text[40], n1[12], n2[12];
-  if (ok) {
+  if (ok && !isnan(h)) {
     dtostrf(t, 5, 1, n1);
     dtostrf(h, 3, 0, n2);
     snprintf(text, sizeof(text), "T%sC  RH%s%%", n1, n2);
+  } else if (ok) {
+    dtostrf(t, 6, 1, n1);
+    snprintf(text, sizeof(text), "Temp %s C", n1);
   } else {
     snprintf(text, sizeof(text), "SENSOR ERROR");
   }
@@ -157,6 +180,7 @@ static void handle_serial() {
     } else if (c == '?') {
       Serial.print(F("# node "));
       Serial.print(F(NODE_ID));
+      Serial.print(F(" sensor " SENSOR_NAME));
       Serial.print(F(" sample_ms "));
       Serial.print(SAMPLE_MS);
       Serial.print(F(" chill_h "));
@@ -165,17 +189,46 @@ static void handle_serial() {
   }
 }
 
+// Reads the sensor into t (C) and h (% RH, NaN for the TMP36). Returns false on a failed read.
+static bool read_sensor(float *t, float *h) {
+#if USE_DHT22
+  *h = dht.readHumidity();
+  *t = dht.readTemperature();
+  return !isnan(*t) && !isnan(*h);
+#else
+  // TMP36: Vout = 500 mV + 10 mV per C. Average a burst of readings against the 1.1 V reference
+  // (about 1.07 mV, 0.1 C, per ADC step; range -50 to +60 C).
+  *h = NAN;
+  for (uint8_t i = 0; i < TMP36_DISCARD; i++) analogRead(TMP36_PIN);
+  unsigned long sum = 0;
+  int lo = 1023, hi = 0;
+  for (uint8_t i = 0; i < TMP36_SAMPLES; i++) {
+    int v = analogRead(TMP36_PIN);
+    sum += v;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  // 0 V or full scale means a missing/reversed sensor; a wide spread means a loose (floating) wire
+  if (lo <= 0 || hi >= 1023 || hi - lo > TMP36_MAX_SPREAD) {
+    *t = NAN;
+    return false;
+  }
+  float mv = (float)sum / TMP36_SAMPLES * AREF_MV / 1024.0;
+  *t = (mv - 500.0) / 10.0;
+  return true;
+#endif
+}
+
 static void sample() {
-  float h = dht.readHumidity();
-  float t = dht.readTemperature();   // Celsius
-  bool ok = !isnan(t) && !isnan(h);
+  float t, h;
+  bool ok = read_sensor(&t, &h);
   seq++;
   hour_samples++;
   if (ok) {
     fail_streak = 0;
     hour_good++;
     hour_sum += t;
-    send_record(t, h, "OK");
+    send_record(t, h, "OK");          // h is NaN (empty field) for the TMP36
   } else {
     if (fail_streak < 255) fail_streak++;
     send_record(NAN, NAN, "ERR_READ");
@@ -193,15 +246,19 @@ static void sample() {
 void setup() {
   pinMode(BUZZER_PIN, OUTPUT);
   Serial.begin(9600);
+#if USE_DHT22
   dht.begin();
+#else
+  analogReference(INTERNAL);   // 1.1 V: five times finer steps than the 5 V default
+#endif
   lcd.init();
   lcd.backlight();
   load();
   lcd_row(0, "Chill monitor");
   lcd_row(1, NODE_ID);
-  Serial.println(F("# chill_logger wire CM1 " NODE_ID));   // '#' lines are ignored by the backend
+  Serial.println(F("# chill_logger wire CM1 " NODE_ID " " SENSOR_NAME));   // '#' lines are ignored
   beep(80);
-  delay(2000);                 // DHT22 needs ~2 s after power-up
+  delay(2000);                 // DHT22 needs ~2 s after power-up; lets the reference settle for the TMP36
   last_sample = millis();
   sample();
 }

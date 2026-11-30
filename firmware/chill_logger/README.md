@@ -1,67 +1,95 @@
 # chill_logger: Arduino Uno firmware
 
-Reads the DHT22 once a minute, shows temperature, humidity and a running chill-hour count on the
-I2C LCD, beeps on trouble, and prints one checksummed record per reading on USB serial for the
+Reads the temperature sensor once a minute, shows the temperature and a running chill-hour count on
+the I2C LCD, beeps on trouble, and prints one checksummed record per reading on USB serial for the
 validation layer ([docs/INTEROP.md](../../docs/INTEROP.md)).
 
-## Wiring
+The default sensor is the **TMP36** (analog). A DHT22 also works: set `#define USE_DHT22 1`.
+
+## Wiring (TMP36)
+
+Hold the TMP36 with the flat face toward you and the legs pointing down.
 
 | Part | Uno |
 | --- | --- |
-| DHT22 pin 1 (VCC) | 5V |
-| DHT22 pin 2 (data) | D2, plus a 10 kOhm resistor from D2 to 5V (pull-up) |
-| DHT22 pin 4 (GND) | GND (pin 3 unused) |
-| Buzzer + | D8 |
-| Buzzer - | GND |
+| TMP36 left leg (+Vs) | 5V |
+| TMP36 middle leg (Vout) | A0 |
+| TMP36 right leg (GND) | GND |
+| AREF pin | nothing (the sketch uses the internal 1.1 V reference; never feed it a voltage) |
+| Buzzer + / - | D8 / GND |
 | LCD backpack GND / VCC / SDA / SCL | GND / 5V / A4 / A5 |
 
-The pull-up holds the data line high between the sensor's pulses; without it, reads fail.
+No pull-up resistor: that was only for the DHT22. If the TMP36 gets hot, unplug at once, because
+5V and GND are swapped. On long sensor wires, a 0.1 uF capacitor from Vout to GND at the sensor
+steadies the reading.
+
+DHT22 instead: pin 1 to 5V, pin 2 (data) to D2 with a 10 kOhm resistor from D2 to 5V, pin 4 to GND.
 
 ## Upload
 
-1. Arduino IDE -> Library Manager: install **DHT sensor library** (Adafruit), **Adafruit Unified
-   Sensor** and **LiquidCrystal I2C** (Frank de Brabander).
+1. Arduino IDE -> Library Manager: install **LiquidCrystal I2C** (Frank de Brabander). For a DHT22
+   also install **DHT sensor library** (Adafruit) and **Adafruit Unified Sensor**.
 2. Open `chill_logger.ino`. Set `NODE_ID` to the logger's `node_id` in `config/nodes.yaml`.
-3. Board: Arduino Uno. Upload. Serial Monitor at 9600 baud shows lines like
-   `$CM1,orchard-1,42,2520000,4.6,81.2,OK,12.0*7D`.
+3. Board: Arduino Uno; Port: the one that appears when you plug it in. Upload. The Serial Monitor at
+   9600 baud shows a line a minute, such as `$CM1,orchard-1,42,2520000,4.6,,OK,12.0*..`. The humidity
+   field is empty with a TMP36.
 
-If the LCD is lit but blank, turn the backpack's contrast screw; if still blank, set
+If the LCD is lit but blank, turn the backpack's contrast screw; if it is still blank, set
 `LCD_ADDR` to `0x3F`.
+
+## Accuracy (TMP36)
+
+The TMP36 outputs 500 mV + 10 mV per degree C. The sketch averages 64 readings against the Uno's
+internal 1.1 V reference, so one ADC step is about 0.1 C and the range is -50 to +60 C. Two things
+limit accuracy:
+
+* **The reference voltage.** It is 1.1 V nominal but 1.0-1.2 V from board to board, and 1 % error
+  there is about 0.5 C at orchard temperatures. With the sketch running, measure between the
+  **AREF** pin and **GND** with a multimeter and put the value in millivolts in `AREF_MV`.
+* **The sensor itself**: +-1 C typical, mostly a fixed offset. Run the calibration test next to a
+  reference thermometer (`chillwatch logger calibrate`) and put its `suggested_calibration_offset_c`
+  in `config/nodes.yaml`. The +-0.3 C target is not reachable without these two steps.
 
 ## Behaviour
 
 | Event | LCD | Buzzer |
 | --- | --- | --- |
 | Power on | `Chill monitor` / node id | one short chirp |
-| Normal reading | `T  4.6C  RH 81%` / `Chill hours 12` | - |
+| Normal reading | `Temp    4.6 C` / `Chill hours 12` | - |
 | Sensor read fails | `SENSOR ERROR` | after 3 failures in a row: three short beeps each minute until it reads again |
 | Device count reaches `CHILL_TARGET_H` | - | one long beep (once; remembered in EEPROM) |
 
+A TMP36 read fails when the input sits at 0 V or full scale (sensor missing, reversed or above
+60 C), or when the 64 readings spread over more than about 4 C (a loose wire leaves the pin
+floating).
+
 The on-device count adds one hour when the mean of an uptime hour (60 readings, at least 45 good)
 is between 0 and 7.2 C. It survives power loss (EEPROM, written at most once an hour) and is
-advisory: the backend recomputes chill hours and Chill Portions from the time-stamped,
-validated record. Send `R` over serial to reset the count for a new season, `?` to print the
-settings.
+advisory: the backend recomputes chill hours and Chill Portions from the time-stamped, validated
+record. Send `R` over serial to reset the count for a new season, `?` to print the settings.
 
 ## Settings (top of the sketch)
 
 | Name | Default | Note |
 | --- | --- | --- |
+| `USE_DHT22` | 0 | 0 = TMP36 on A0, 1 = DHT22 on D2 |
 | `NODE_ID` | `orchard-1` | must match `config/nodes.yaml` |
-| `SAMPLE_MS` | 60000 | keep `sample_interval_s` in the registry equal |
-| `CHILL_TARGET_H` | 800 | long beep threshold; 0 disables |
+| `SAMPLE_MS` | 60000 | keep `sample_interval_s` in the registry equal; 5000 is handy on the bench |
+| `AREF_MV` | 1100 | measured AREF voltage (TMP36) |
+| `CHILL_TARGET_H` | 800 | long-beep threshold; a placeholder until the crop is chosen; 0 disables |
 | `FAIL_ALARM_READS` | 3 | failed reads before the error beeps |
 | `EEPROM_MAGIC` | `0xC417` | change it to start from zero after an upload |
 
 ## Host test
 
-`host_test/` holds tiny stand-ins for the Arduino core, DHT, LCD and EEPROM so the real sketch
+`host_test/` holds tiny stand-ins for the Arduino core, sensors, LCD and EEPROM, so the real sketch
 compiles with g++ and can be driven from a list of temperatures:
 
 ```sh
-g++ -std=c++17 -I host_test host_test/main.cpp -o /tmp/chill_host
+g++ -std=c++17 -I host_test host_test/main.cpp -o /tmp/chill_host            # TMP36 build
+g++ -std=c++17 -DUSE_DHT22=1 -I host_test host_test/main.cpp -o /tmp/chill_dht
 printf '3.0\n%.0s' {1..120} | /tmp/chill_host
 ```
 
-`tests/test_interop_tools.py::test_firmware_speaks_wire_v1` does this in CI and decodes every line
-with the backend's decoder, so the firmware and the validation layer cannot drift apart.
+`tests/test_interop_tools.py` builds both variants and decodes every line with the backend's
+decoder, so the firmware and the validation layer cannot drift apart.

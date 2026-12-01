@@ -89,6 +89,7 @@ record. Send `R` over serial to reset the count for a new season, `?` to print t
 | Name | Default | Note |
 | --- | --- | --- |
 | `USE_DHT22` | 0 | 0 = TMP36 on A0, 1 = DHT22 on D2 |
+| `DEMO_MODE` | 0 | 1 = the LCD shows simulated readings around `DEMO_TEMP_C` (20 C) with `DEMO_CHILL_H` chill hours; the sensor is not read and nothing is sent or saved |
 | `NODE_ID` | `orchard-1` | must match `config/nodes.yaml` |
 | `SAMPLE_MS` | 60000 | keep `sample_interval_s` in the registry equal; 5000 is handy on the bench |
 | `AREF_MV` | 1100 | measured AREF voltage (TMP36) |

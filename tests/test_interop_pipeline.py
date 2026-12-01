@@ -68,6 +68,9 @@ def test_report_shows_total_and_gaps(physics_run):
     assert page.startswith("<!doctype html>") and "<script" not in page
     for text in ("Chill Portions (Dynamic Model)", "Data gaps", "missing", "physics only", "<svg"):
         assert text in page
+    brief = render(res.packet(), res.hourly, brief=True)
+    assert "Data gaps" in brief and "<svg" in brief and "Reference cross-check" not in brief
+    assert "<h2>Validation</h2>" not in brief
 
 
 def test_ml_core_is_fused_by_uncertainty(syn_stations, syn_model):

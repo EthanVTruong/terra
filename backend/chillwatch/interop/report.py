@@ -124,7 +124,9 @@ def _chart(h: pd.DataFrame, width: int = 940, height: int = 260) -> str:
     return "".join(parts)
 
 
-def render(packet: dict[str, Any], hourly: pd.DataFrame | None = None) -> str:
+def render(packet: dict[str, Any], hourly: pd.DataFrame | None = None, brief: bool = False) -> str:
+    """One-page HTML report. ``brief`` keeps the totals, chart and gap table and leaves out the
+    validation and reference cross-check sections (the packet still holds them)."""
     node, chill = packet["node"], packet["chill"]
     hrs, cp, ch = chill["hours"], chill["chill_portions"], chill["chill_hours"]
     ref = packet.get("reference")
@@ -197,8 +199,7 @@ logger <code>{_esc(node['node_id'])}</code> &middot; {_esc(node.get('sensor', ''
 {cards}
 <h2>Temperature</h2>{chart}{legend}
 <h2>Data gaps</h2>{gaps_html}
-<h2>Validation</h2>{val_html}
-<h2>Reference cross-check</h2>{ref_html}
+{'' if brief else f'<h2>Validation</h2>{val_html}<h2>Reference cross-check</h2>{ref_html}'}
 <h2>Units</h2><p class="note">{'<br>'.join(_esc(v) for v in chill['units'].values())}<br>{_esc(chill['period']['timestamps'])}</p>
 <details><summary class="note">Raw packet (JSON)</summary><pre class="note">{_esc(json.dumps(packet, indent=1, default=str))}</pre></details>
 </main></body></html>"""

@@ -352,7 +352,7 @@ static bool read_sensor(float *t, float *h) {
 // per hour powered only when DEMO_TEMP_C is inside the chill band, as a real count would.
 static void demo_sample() {
   float minutes = millis() / 60000.0;
-  float t = DEMO_TEMP_C + 0.3 * sin(minutes * 2.0 * PI / 37.0) + random(-4, 5) / 100.0;
+  float t = DEMO_TEMP_C + 0.25 * sin(minutes * 2.0 * PI / 4.0) + random(-15, 16) / 100.0;
   bool chilling = DEMO_TEMP_C >= CHILL_LO_C && DEMO_TEMP_C <= CHILL_HI_C;
   long chill = DEMO_CHILL_H + (chilling ? (long)(minutes / 60.0) : 0);
   char text[40], n1[12];

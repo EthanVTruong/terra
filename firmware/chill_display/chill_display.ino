@@ -25,7 +25,7 @@ void setup() {
 
 void loop() {
   float minutes = millis() / 60000.0;
-  float t = 20.0 + 0.3 * sin(minutes * 2.0 * PI / 37.0) + random(-4, 5) / 100.0;
+  float t = 20.0 + 0.25 * sin(minutes * 2.0 * PI / 4.0) + random(-15, 16) / 100.0;   // 19.6-20.4 C
   char num[12], text[40];
   dtostrf(t, 6, 1, num);
   snprintf(text, sizeof(text), "Temp %s C", num);

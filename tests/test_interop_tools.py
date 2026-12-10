@@ -66,8 +66,9 @@ needs_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++ to
 BUILDS = {"tmp36-uno-r3": [], "tmp36-uno-r4": ["-DARDUINO_ARCH_RENESAS"], "dht22": ["-DUSE_DHT22=1"]}
 
 
-def _build(tmp_path, flags):
+def _build(tmp_path, flags, correction=0.0):
     exe = tmp_path / "chill_host"
+    flags = [*flags, f"-DTEMP_CORRECTION_C={correction}"] if correction is not None else list(flags)
     subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(SKETCH / "host_test"),
                     str(SKETCH / "host_test" / "main.cpp"), "-o", str(exe)], check=True)
     return exe
@@ -118,6 +119,14 @@ def test_tmp36_faults_and_fallback(tmp_path, build):
     out = _run(exe, ["b21.3"] * 3)
     assert "switched to the 5 V reference" in out
     assert [decode(x).temp_c for x in out.splitlines() if x.startswith("$")] == [21.3] * 3
+
+
+@needs_gpp
+@pytest.mark.parametrize("build, default", [("tmp36-uno-r4", -8.0), ("dht22", 0.0)])
+def test_temperature_correction(tmp_path, build, default):
+    exe = _build(tmp_path, BUILDS[build], correction=None)            # the sketch's own default
+    got = [decode(x).temp_c for x in _run(exe, ["29.0"] * 2).splitlines() if x.startswith("$")]
+    assert got == [29.0 + default] * 2
 
 
 @needs_gpp

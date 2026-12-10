@@ -90,6 +90,7 @@ record. Send `R` over serial to reset the count for a new season, `?` to print t
 | --- | --- | --- |
 | `USE_DHT22` | 0 | 0 = TMP36 on A0, 1 = DHT22 on D2 |
 | `NODE_ID` | `orchard-1` | must match `config/nodes.yaml` |
+| `TEMP_CORRECTION_C` | -8.0 (TMP36), 0 (DHT22) | added to every reading; our UNO R4 + TMP36 read ~8 C high without a 0.1 uF capacitor on Vout. Set 0 once the capacitor is fitted; keep `calibration_offset_c` at 0 while this is set |
 | `SAMPLE_MS` | 60000 | keep `sample_interval_s` in the registry equal; 5000 is handy on the bench |
 | `AREF_MV` | 1100 | measured AREF voltage (TMP36) |
 | `CHILL_TARGET_H` | 800 | long-beep threshold; a placeholder until the crop is chosen; 0 disables |

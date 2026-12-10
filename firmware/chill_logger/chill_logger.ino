@@ -38,6 +38,18 @@
 // ---- settings: keep NODE_ID equal to node_id in config/nodes.yaml -------------------------------
 #define NODE_ID "orchard-1"
 #define SAMPLE_MS 60000UL         // one reading per minute (sample_interval_s: 60)
+// Added to every reading (LCD, records, chill count). Our UNO R4 + TMP36 read about 8 C high
+// (measured 2026-12-10): the R4's ADC needs a 0.1 uF capacitor from Vout to GND to read a TMP36
+// properly. Set this to 0.0 once the capacitor is fitted, then fine-tune it against a reference
+// thermometer (chillwatch logger calibrate). Keep calibration_offset_c in config/nodes.yaml at 0
+// while this is set, or the correction is applied twice.
+#ifndef TEMP_CORRECTION_C
+#if USE_DHT22
+#define TEMP_CORRECTION_C 0.0
+#else
+#define TEMP_CORRECTION_C -8.0
+#endif
+#endif
 #define TMP36_PIN A0
 #if defined(ARDUINO_ARCH_RENESAS)  // UNO R4 Minima / WiFi (Renesas RA4M1)
 #define ADC_BITS 14               // ~0.09 mV = 0.01 C per step
@@ -240,7 +252,10 @@ static void handle_serial() {
       Serial.print(F(" sample_ms "));
       Serial.print(SAMPLE_MS);
       Serial.print(F(" chill_h "));
-      Serial.println(saved.chill_h, 1);
+      Serial.print(saved.chill_h, 1);
+      Serial.print(F(" correction "));
+      Serial.print(TEMP_CORRECTION_C, 1);
+      Serial.println(F(" C"));
 #if !USE_DHT22
       float t, h;
       bool ok = read_sensor(&t, &h);
@@ -291,7 +306,7 @@ static float middle_mean(const int *a) {
 static bool read_sensor(float *t, float *h) {
 #if USE_DHT22
   *h = dht.readHumidity();
-  *t = dht.readTemperature();
+  *t = dht.readTemperature() + TEMP_CORRECTION_C;
   fault = "READ";
   return !isnan(*t) && !isnan(*h);
 #else
@@ -331,7 +346,7 @@ static bool read_sensor(float *t, float *h) {
     *t = NAN;
     return false;
   }
-  *t = (diag_mid_mv - 500.0) / 10.0;
+  *t = (diag_mid_mv - 500.0) / 10.0 + TEMP_CORRECTION_C;
   return true;
 #endif
 }

@@ -49,17 +49,10 @@ int main() {
     modes.push_back(mode);
   }
   setup();
-#if DEMO_MODE
-  for (int i = 0; i < 3 * 3600; i++) {   // demo mode reads no sensor: run three simulated hours
-    sim_ms += 1000;
-    loop();
-  }
-#else
   while (seq < temps.size()) {
     sim_ms += 1000;
     loop();
   }
-#endif
   std::printf("# STATE chill_h=%.1f tones=%lu eeprom_writes=%lu lcd0=[%s] lcd1=[%s]\n", saved.chill_h, sim_tones,
               EEPROM.writes, sim_lcd[0], sim_lcd[1]);
   return 0;

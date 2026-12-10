@@ -121,19 +121,6 @@ def test_tmp36_faults_and_fallback(tmp_path, build):
 
 
 @needs_gpp
-@pytest.mark.parametrize("build", ["tmp36-uno-r3", "tmp36-uno-r4"])
-def test_demo_mode_shows_but_never_records(tmp_path, build):
-    exe = _build(tmp_path, [*BUILDS[build], "-DDEMO_MODE=1"])
-    out = _run(exe, [])
-    assert not [x for x in out.splitlines() if x.startswith("$")]      # no data records at all
-    assert "DEMO" not in out.upper()                                    # nothing on serial says demo
-    state = out.splitlines()[-1]
-    t = float(state.split("lcd0=[Temp")[1].split(" C")[0])
-    assert 19.6 <= t <= 20.4
-    assert "lcd1=[Chill hours 0 " in state and "eeprom_writes=1 " in state   # 20 C adds no chill
-
-
-@needs_gpp
 @pytest.mark.parametrize("build, tol", [("tmp36-uno-r3", 0.11), ("tmp36-uno-r4", 0.06)])
 def test_tmp36_conversion_resolution(tmp_path, build, tol):
     exe = _build(tmp_path, BUILDS[build])

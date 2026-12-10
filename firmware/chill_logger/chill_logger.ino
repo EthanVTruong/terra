@@ -27,17 +27,6 @@
 #define USE_DHT22 0               // 0 = TMP36 on A0 (the team's sensor); 1 = DHT22 on D2
 #endif
 
-// DEMO_MODE 1 = presentation display: the LCD shows simulated readings around DEMO_TEMP_C, as if
-// the logger had been running for a while. The sensor is not read, nothing is saved to EEPROM and
-// nothing is sent on serial, so simulated values never reach the chill data. Chill hours start at
-// DEMO_CHILL_H and only grow if DEMO_TEMP_C is inside the 0-7.2 C chill band (so 0 at 20 C).
-#ifndef DEMO_MODE
-#define DEMO_MODE 0
-#endif
-#define DEMO_TEMP_C 20.0          // indoor room temperature to show
-#define DEMO_CHILL_H 0            // chill hours shown at power-on
-#define DEMO_UPDATE_MS 5000UL     // refresh every 5 s so small changes show
-
 #include <Arduino.h>
 #if USE_DHT22
 #include <DHT.h>
@@ -347,28 +336,7 @@ static bool read_sensor(float *t, float *h) {
 #endif
 }
 
-#if DEMO_MODE
-// Simulated reading: a slow drift around DEMO_TEMP_C plus a little noise. Chill hours grow by one
-// per hour powered only when DEMO_TEMP_C is inside the chill band, as a real count would.
-static void demo_sample() {
-  float minutes = millis() / 60000.0;
-  float t = DEMO_TEMP_C + 0.25 * sin(minutes * 2.0 * PI / 4.0) + random(-15, 16) / 100.0;
-  bool chilling = DEMO_TEMP_C >= CHILL_LO_C && DEMO_TEMP_C <= CHILL_HI_C;
-  long chill = DEMO_CHILL_H + (chilling ? (long)(minutes / 60.0) : 0);
-  char text[40], n1[12];
-  dtostrf(t, 6, 1, n1);
-  snprintf(text, sizeof(text), "Temp %s C", n1);
-  lcd_row(0, text);
-  snprintf(text, sizeof(text), "Chill hours %ld", chill);
-  lcd_row(1, text);
-}
-#endif
-
 static void sample() {
-#if DEMO_MODE
-  demo_sample();
-  return;
-#endif
   float t, h;
   bool ok = read_sensor(&t, &h);
   seq++;
@@ -418,9 +386,8 @@ void setup() {
 
 void loop() {
   handle_serial();
-  const unsigned long interval = DEMO_MODE ? DEMO_UPDATE_MS : SAMPLE_MS;
-  if (millis() - last_sample >= interval) {   // unsigned subtraction survives the 49-day wrap
-    last_sample += interval;
+  if (millis() - last_sample >= SAMPLE_MS) {   // unsigned subtraction survives the 49-day wrap
+    last_sample += SAMPLE_MS;
     sample();
   }
 }
